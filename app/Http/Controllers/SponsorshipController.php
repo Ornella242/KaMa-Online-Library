@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Book;
 use App\Models\BookSponsorship;
 use App\Models\SponsorshipPlan;
+use App\Services\LomiService;
 use App\Services\StripeService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -69,7 +70,7 @@ class SponsorshipController extends Controller
         return redirect()->route('writer.sponsorship.payment', $sponsorship);
     }
 
-    public function payment(BookSponsorship $sponsorship, StripeService $stripe)
+    public function payment(BookSponsorship $sponsorship, StripeService $stripe, LomiService $lomi)
     {
         abort_unless($sponsorship->writer_id === Auth::id(), 403);
         abort_unless($sponsorship->status === 'pending', 409, 'Cette demande n’est plus en attente de paiement.');
@@ -80,13 +81,61 @@ class SponsorshipController extends Controller
             'sponsorship' => $sponsorship,
             'stripeConfigured' => $stripe->isConfigured(),
             'stripeTestMode' => $stripe->isTestMode(),
+            'lomiConfigured' => $lomi->isConfigured(),
+            'lomiSandbox' => $lomi->isSandbox(),
+            'lomiQuote' => $lomi->quoteForDisplay((float) $sponsorship->amount),
         ]);
     }
 
-    public function preparePayment(BookSponsorship $sponsorship, StripeService $stripe)
+    public function preparePayment(Request $request, BookSponsorship $sponsorship, StripeService $stripe, LomiService $lomi)
     {
         abort_unless($sponsorship->writer_id === Auth::id(), 403);
         abort_unless($sponsorship->status === 'pending', 409);
+
+        $sponsorship->loadMissing('book');
+
+        if ($request->input('method', 'card') === 'lomi') {
+            abort_unless($lomi->isConfigured(), 503, 'lomi. n’est pas encore configuré.');
+
+            try {
+                $session = $lomi->startCheckout(
+                    'sponsorship',
+                    $sponsorship->id,
+                    (float) $sponsorship->amount,
+                    [
+                        'sponsorship_id' => (string) $sponsorship->id,
+                        'sponsorship_reference' => $sponsorship->transaction_reference,
+                        'book_id' => (string) $sponsorship->book_id,
+                    ],
+                    [
+                        'name' => trim(Auth::user()->firstname.' '.Auth::user()->lastname),
+                        'email' => Auth::user()->email,
+                    ],
+                    'Sponsoring KaMa — '.$sponsorship->book->title,
+                    route('writer.books'),
+                    route('writer.sponsorship.payment', $sponsorship)
+                );
+            } catch (Throwable $exception) {
+                report($exception);
+
+                return response()->json([
+                    'message' => $exception->getMessage(),
+                ], 502);
+            }
+
+            return response()->json([
+                'checkout_url' => $session['url'],
+                'checkout_id' => $session['checkout']->session_id,
+                'payment' => [
+                    'reference' => $sponsorship->transaction_reference,
+                    'amount' => $session['quote']['amount'],
+                    'currency' => $session['quote']['currency'],
+                    'amount_eur' => (float) $sponsorship->amount,
+                    'label' => $session['quote']['label'],
+                ],
+            ]);
+        }
+
         abort_unless($stripe->isConfigured(), 503, 'Stripe n’est pas encore configuré.');
 
         try {
@@ -125,9 +174,14 @@ class SponsorshipController extends Controller
         ]);
     }
 
-    public function verify(Request $request, BookSponsorship $sponsorship)
+    public function verify(Request $request, BookSponsorship $sponsorship, LomiService $lomi)
     {
         abort_unless($sponsorship->writer_id === Auth::id(), 403);
+
+        if ($sponsorship->status === 'pending') {
+            $lomi->confirmLatestFor('sponsorship', $sponsorship->id);
+            $sponsorship->refresh();
+        }
 
         if ($sponsorship->status === 'paid') {
             return response()->json([

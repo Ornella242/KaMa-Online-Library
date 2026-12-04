@@ -13,10 +13,10 @@
                 </a>
                 <span>Publication KaMa</span>
                 <h1>Finaliser les frais de publication</h1>
-                <p>Payez les frais de dépôt en EUR via Stripe.</p>
+                <p>Payez les frais de dépôt par carte (Stripe) ou Mobile Money (lomi.).</p>
             </div>
-            @if($stripeTestMode)
-                <span class="kkiapay-sandbox-badge"><i class="bi bi-shield-check"></i> Mode test — Stripe</span>
+            @if(($stripeConfigured && $stripeTestMode) || ($lomiConfigured && $lomiSandbox))
+                <span class="kkiapay-sandbox-badge"><i class="bi bi-shield-check"></i> Mode test</span>
             @endif
         </div>
 
@@ -36,66 +36,12 @@
             </aside>
 
             <section class="kkiapay-payment-card">
-                @unless($stripeConfigured)
-                    <div class="kkiapay-config-warning">
-                        <i class="bi bi-exclamation-triangle"></i>
-                        <div>
-                            <strong>Stripe n’est pas configuré</strong>
-                            <p>Renseignez <code>STRIPE_SECRET</code> dans <code>.env</code>.</p>
-                        </div>
-                    </div>
-                @endunless
-
-                <div id="paymentFeedback" class="kkiapay-payment-feedback d-none" role="alert"></div>
-
-                <button type="button" id="openStripePayment" class="kkiapay-pay-button" @disabled(! $stripeConfigured)>
-                    <span><i class="bi bi-lock-fill"></i> Payer avec Stripe</span>
-                    <strong>{{ number_format($fee->amount, 2, '.', ',') }} €</strong>
-                </button>
+                @include('partials.payment-methods', [
+                    'amountEur' => (float) $fee->amount,
+                    'payUrl' => route('books.payment.publication', $book),
+                ])
             </section>
         </div>
     </div>
 </main>
 @endsection
-
-@push('scripts')
-<script>
-document.addEventListener('DOMContentLoaded', () => {
-    const payButton = document.getElementById('openStripePayment');
-    const feedback = document.getElementById('paymentFeedback');
-
-    const showFeedback = (message, type = 'error') => {
-        feedback.className = `kkiapay-payment-feedback ${type}`;
-        feedback.textContent = message;
-    };
-
-    const setLoading = (loading) => {
-        payButton.disabled = loading || {{ $stripeConfigured ? 'false' : 'true' }};
-        payButton.classList.toggle('loading', loading);
-        payButton.querySelector('span').innerHTML = loading
-            ? '<span class="spinner-border spinner-border-sm"></span> Redirection…'
-            : '<i class="bi bi-lock-fill"></i> Payer avec Stripe';
-    };
-
-    payButton?.addEventListener('click', async () => {
-        setLoading(true);
-        try {
-            const response = await fetch(@json(route('books.payment.publication', $book)), {
-                method: 'POST',
-                headers: {
-                    'Accept': 'application/json',
-                    'X-CSRF-TOKEN': @json(csrf_token()),
-                },
-            });
-            const result = await response.json();
-            if (!response.ok) throw new Error(result.message || 'Impossible de préparer le paiement.');
-            if (!result.checkout_url) throw new Error('URL de paiement Stripe manquante.');
-            window.location.assign(result.checkout_url);
-        } catch (error) {
-            showFeedback(error.message, 'error');
-            setLoading(false);
-        }
-    });
-});
-</script>
-@endpush

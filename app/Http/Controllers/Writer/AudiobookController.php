@@ -11,10 +11,9 @@ use App\Notifications\NewAudiobookRequestNotification;
 use App\Services\Audiobook\AudiobookAnalyzer;
 use App\Services\Audiobook\ElevenLabsService;
 use App\Services\PaymentFulfillmentService;
-use App\Services\PawaPayService;
+use App\Services\LomiService;
 use App\Services\StripeService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
 use Throwable;
 
 class AudiobookController extends Controller
@@ -182,7 +181,7 @@ class AudiobookController extends Controller
     /**
      * Page de paiement de l'audiobook.
      */
-    public function payment(Book $book, StripeService $stripe, PawaPayService $pawaPay)
+    public function payment(Book $book, StripeService $stripe, LomiService $lomi)
     {
         abort_unless($book->user_id === auth()->id(), 403);
         abort_unless($book->status === Book::STATUS_PUBLISHED, 404);
@@ -198,36 +197,22 @@ class AudiobookController extends Controller
         $selectedVoice = collect($voices)->firstWhere('voice_id', $audiobookRequest->voice_id);
         $voiceName = $selectedVoice['name'] ?? $audiobookRequest->voice_id;
 
-        $author = auth()->user();
-        $author->loadMissing('country');
-
-        $momoCountry = $pawaPay->resolveCountry($author->country?->code);
-        $momoQuote = ($pawaPay->isConfigured() && $momoCountry)
-            ? $pawaPay->convertFromEur(
-                (float) $audiobookRequest->total_amount,
-                $momoCountry['currency'],
-                $momoCountry['decimals']
-            )
-            : null;
-
         return view('writer.books.audiobook-payment', [
             'book' => $book,
             'audiobookRequest' => $audiobookRequest,
             'voiceName' => $voiceName,
             'stripeConfigured' => $stripe->isConfigured(),
             'stripeTestMode' => $stripe->isTestMode(),
-            'pawaPayConfigured' => $pawaPay->isConfigured(),
-            'pawaPaySandbox' => $pawaPay->isSandbox(),
-            'momoCountry' => $momoCountry,
-            'momoQuote' => $momoQuote,
-            'momoAvailable' => $momoCountry !== null,
+            'lomiConfigured' => $lomi->isConfigured(),
+            'lomiSandbox' => $lomi->isSandbox(),
+            'lomiQuote' => $lomi->quoteForDisplay((float) $audiobookRequest->total_amount),
         ]);
     }
 
     /**
-     * Préparation du paiement en ligne (Stripe ou PawaPay).
+     * Préparation du paiement en ligne (Stripe ou lomi.).
      */
-    public function pay(Request $request, Book $book, StripeService $stripe, PawaPayService $pawaPay)
+    public function pay(Request $request, Book $book, StripeService $stripe, LomiService $lomi)
     {
         abort_unless($book->user_id === auth()->id(), 403);
         abort_unless($book->status === Book::STATUS_PUBLISHED, 404);
@@ -238,49 +223,26 @@ class AudiobookController extends Controller
             ->latest()
             ->firstOrFail();
 
-        $method = $request->input('method', 'card');
-
-        if ($method === 'momo' || $method === 'pawapay') {
-            abort_unless($pawaPay->isConfigured(), 503, 'PawaPay n’est pas encore configuré.');
-
-            $author = auth()->user();
-            $author->loadMissing('country');
-            $country = $pawaPay->resolveCountry($author->country?->code);
-
-            if (! $country) {
-                return response()->json([
-                    'message' => 'Le Mobile Money n’est pas disponible pour votre pays (' . ($author->country?->name ?? 'inconnu') . '). Veuillez payer par carte bancaire.',
-                ], 422);
-            }
+        if ($request->input('method', 'card') === 'lomi') {
+            abort_unless($lomi->isConfigured(), 503, 'lomi. n’est pas encore configuré.');
 
             try {
-                $quote = $pawaPay->convertFromEur(
+                $session = $lomi->startCheckout(
+                    'audiobook',
+                    $audiobookRequest->id,
                     (float) $audiobookRequest->total_amount,
-                    $country['currency'],
-                    $country['decimals']
-                );
-            } catch (Throwable $exception) {
-                return response()->json([
-                    'message' => $exception->getMessage(),
-                ], 422);
-            }
-
-            $depositId = (string) Str::uuid();
-
-            try {
-                $session = $pawaPay->createPaymentPage(
-                    $quote['amount'],
-                    $quote['currency'],
-                    $country['iso3'],
-                    route('writer.books.audiobook.success', $book).'?deposit_id='.$depositId,
-                    'Audiobook KaMa '.$book->id,
                     [
-                        'type' => 'audiobook',
                         'audiobook_request_id' => (string) $audiobookRequest->id,
                         'book_id' => (string) $book->id,
                         'user_id' => (string) auth()->id(),
                     ],
-                    $depositId
+                    [
+                        'name' => trim(auth()->user()->firstname.' '.auth()->user()->lastname),
+                        'email' => auth()->user()->email,
+                    ],
+                    'Commande Audiobook KaMa — '.$book->title,
+                    route('writer.books.audiobook', $book),
+                    route('writer.books.audiobook.payment', $book)
                 );
             } catch (Throwable $exception) {
                 report($exception);
@@ -291,14 +253,14 @@ class AudiobookController extends Controller
             }
 
             return response()->json([
-                'checkout_url' => $session['redirect_url'],
-                'deposit_id' => $session['deposit_id'],
+                'checkout_url' => $session['url'],
+                'checkout_id' => $session['checkout']->session_id,
                 'payment' => [
                     'reference' => 'AUDIO-'.$audiobookRequest->id,
-                    'amount' => $quote['numeric'],
-                    'currency' => $quote['currency'],
+                    'amount' => $session['quote']['amount'],
+                    'currency' => $session['quote']['currency'],
                     'amount_eur' => (float) $audiobookRequest->total_amount,
-                    'label' => $quote['label'],
+                    'label' => $session['quote']['label'],
                 ],
             ]);
         }
@@ -343,19 +305,18 @@ class AudiobookController extends Controller
     }
 
     /**
-     * Confirmation de paiement suite au retour Stripe / PawaPay.
+     * Confirmation de paiement suite au retour Stripe.
+     * (Le retour lomi. passe par LomiReturnController.)
      */
     public function success(
         Request $request,
         Book $book,
         StripeService $stripe,
-        PawaPayService $pawaPay,
         PaymentFulfillmentService $fulfillment
     ) {
         abort_unless($book->user_id === auth()->id(), 403);
 
         $sessionId = $request->query('session_id');
-        $depositId = $request->query('deposit_id');
 
         if ($sessionId && $stripe->isConfigured()) {
             $session = $stripe->retrieveCheckout($sessionId);
@@ -370,18 +331,6 @@ class AudiobookController extends Controller
                 );
 
                 $fulfillment->handlePaidCheckout($custom, $transactionId, 'stripe');
-            }
-        } elseif ($depositId && $pawaPay->isConfigured()) {
-            $check = $pawaPay->checkDeposit($depositId);
-            $depositStatus = strtoupper((string) data_get($check, 'data.status', ''));
-
-            if ($check['status'] === 'FOUND' && $depositStatus === 'COMPLETED') {
-                $custom = (array) data_get($check, 'data.metadata', []);
-                if (empty($custom['type'])) {
-                    $custom['type'] = 'audiobook';
-                    $custom['book_id'] = (string) $book->id;
-                }
-                $fulfillment->handlePaidCheckout($custom, $depositId, 'pawapay');
             }
         }
 

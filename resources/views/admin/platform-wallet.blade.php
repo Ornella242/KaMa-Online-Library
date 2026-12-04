@@ -23,7 +23,7 @@
             <div>
                 <small>Total encaissé</small>
                 <strong class="admin-metric-amount">{{ $eur($platformBalance) }}</strong>
-                <span>Tout ce qui est entré (Stripe + PawaPay)</span>
+                <span>Tout ce qui est entré (Stripe + lomi.)</span>
             </div>
         </article>
         <article class="admin-metric-card">
@@ -143,7 +143,7 @@
                                 default => ['secondary', 'bi-badge-ad-fill'],
                             };
                             $methodBadge = match ($transaction->payment_method) {
-                                'PawaPay' => 'info',
+                                'lomi.', 'Mobile Money', 'PawaPay' => 'info',
                                 'Stripe' => 'primary',
                                 'Manuel' => 'secondary',
                                 default => 'light',
@@ -200,7 +200,7 @@
             </div>
         </div>
         <div class="admin-status-list">
-            <div><span><i class="bi bi-safe2-fill text-success"></i> Total encaissé</span><strong>Tout ce qui est entré (Stripe + PawaPay), en EUR</strong></div>
+            <div><span><i class="bi bi-safe2-fill text-success"></i> Total encaissé</span><strong>Tout ce qui est entré (Stripe + lomi.), en EUR</strong></div>
             <div><span><i class="bi bi-wallet2 text-warning"></i> Dû aux auteurs</span><strong>Soldes des portefeuilles + nets des retraits pas encore versés</strong></div>
             <div><span><i class="bi bi-hourglass-split text-warning"></i> À verser</span><strong>Argent déjà sorti du portefeuille, encore à envoyer à l’auteur</strong></div>
             <div><span><i class="bi bi-piggy-bank-fill text-danger"></i> Net plateforme</span><strong>Encaissé − soldes − retraits ouverts − nets déjà versés</strong></div>

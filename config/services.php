@@ -49,19 +49,15 @@ return [
         'test_mode' => env('STRIPE_TEST_MODE', true),
     ],
 
-    'pawapay' => [
-        'api_token' => env('PAWAPAY_API_TOKEN'),
-        'sandbox' => env('PAWAPAY_SANDBOX', true),
+    'lomi' => [
+        // Clé secrète : lomi_sk_test_… (sandbox) ou lomi_sk_live_… (production).
+        'secret_key' => env('LOMI_SECRET_KEY'),
+        // Optionnel : force l'hôte API. Sinon déduit du préfixe de la clé.
+        'base_url' => env('LOMI_BASE_URL'),
+        // Devise facturée au client via lomi. (les prix KaMa sont en EUR).
+        'currency' => env('LOMI_CURRENCY', 'XOF'),
     ],
 
-    'currencyfreaks' => [
-        'api_key' => env('CURRENCYFREAKS_API_KEY'),
-        'cache_ttl' => (int) env('CURRENCYFREAKS_CACHE_TTL', 3600),
-        // Codes KaMa → code CurrencyFreaks si différent (ex. nouveau Leone).
-        'aliases' => [
-            'SLE' => 'SLL',
-        ],
-    ],
    'elevenlabs' => [
         'api_key' => env('ELEVENLABS_API_KEY'),
 

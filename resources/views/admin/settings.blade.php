@@ -259,101 +259,61 @@
             {{-- HEADER --}}
             <div class="admin-publication-fees-header">
                 <div>
-                    <span>CurrencyFreaks</span>
-                    <h4>Taux Mobile Money (1 EUR → devise locale)</h4>
-                    <p>Taux de change récupérés automatiquement.</p>
+                    <span>lomi.</span>
+                    <h4>Paiement Mobile Money</h4>
+                    <p>Les prix KaMa sont en EUR, convertis en {{ $lomiStatus['currency'] }} au moment du paiement lomi.</p>
                 </div>
 
                 <span class="admin-publication-fees-lock">
-                    <i class="bi bi-currency-exchange"></i>
-                    {{ count($pawaPayRates) }} devises
+                    <i class="bi {{ $lomiStatus['configured'] ? 'bi-check-circle' : 'bi-x-circle' }}"></i>
+                    {{ $lomiStatus['configured'] ? ($lomiStatus['sandbox'] ? 'Sandbox' : 'Production') : 'Non configuré' }}
                 </span>
             </div>
 
-            {{-- ÉTAT DE L'API --}}
-            @if(!($fxMeta['configured'] ?? false))
+            @unless($lomiStatus['configured'])
                 <div class="alert alert-warning m-4 mb-0">
                     <strong>Clé API manquante.</strong>
-                    Ajoutez <code>CURRENCYFREAKS_API_KEY</code> dans le fichier
-                    <code>.env</code>.
-                    <a href="https://currencyfreaks.com/signup"
-                       target="_blank"
-                       rel="noopener noreferrer">
-                        Obtenir une clé API
-                    </a>.
+                    Ajoutez <code>LOMI_SECRET_KEY</code> dans le fichier <code>.env</code>
+                    (clé disponible sur
+                    <a href="https://dashboard.lomi.africa" target="_blank" rel="noopener noreferrer">dashboard.lomi.africa</a>).
                 </div>
-            @elseif(!empty($fxMeta['error']))
+            @endunless
+
+            @if(!empty($lomiStatus['error']))
                 <div class="alert alert-danger m-4 mb-0">
-                    {{ $fxMeta['error'] }}
+                    {{ $lomiStatus['error'] }}
                 </div>
             @endif
 
-            {{-- TAUX DE CHANGE --}}
             <div class="admin-momo-rates-grid">
-                @forelse($pawaPayRates as $currency => $rate)
-                    @php
-                        $meta = $pawaPayCurrencyMeta[$currency] ?? null;
-                    @endphp
-
-                    <div class="admin-momo-rate-card">
-                        <div class="admin-momo-rate-top">
-                            <strong>{{ $currency }}</strong>
-                        </div>
-
-                        <span class="admin-momo-rate-name">
-                            {{ $meta['label'] ?? $currency }}
-                        </span>
-
-                        @if(!empty($meta['countries']))
-                            <small class="admin-momo-rate-countries">
-                                {{ $meta['countries'] }}
-                            </small>
-                        @endif
-
-                        <div class="admin-momo-rate-value">
-                            <span>
-                                {{ number_format((float) $rate, 4, ',', ' ') }}
-                            </span>
-                            <small>/ EUR</small>
-                        </div>
+                <div class="admin-momo-rate-card is-pegged">
+                    <div class="admin-momo-rate-top">
+                        <strong>{{ $lomiStatus['currency'] }}</strong>
                     </div>
-                @empty
-                    <div class="admin-momo-rate-empty">
-                        Aucun taux affiché pour le moment.
+                    <span class="admin-momo-rate-name">Taux appliqué</span>
+                    <div class="admin-momo-rate-value">
+                        <span>{{ $lomiStatus['rate'] !== null ? number_format((float) $lomiStatus['rate'], 3, ',', ' ') : '—' }}</span>
+                        <small>/ EUR</small>
                     </div>
-                @endforelse
+                </div>
+
+                <div class="admin-momo-rate-card">
+                    <div class="admin-momo-rate-top">
+                        <strong>Webhook</strong>
+                    </div>
+                    <span class="admin-momo-rate-name">À déclarer sur lomi.</span>
+                    <small class="admin-momo-rate-countries" style="word-break:break-all;">
+                        {{ route('webhooks.lomi') }}
+                    </small>
+                </div>
             </div>
 
-            {{-- INFORMATIONS ET ACTUALISATION --}}
             <div class="admin-publication-fees-footer">
                 <p>
                     <i class="bi bi-info-circle"></i>
-                    Source :
-                    <strong>{{ $fxMeta['source'] ?? '—' }}</strong>
-
-                    @if(!empty($fxMeta['date']))
-                        · {{ $fxMeta['date'] }}
-                    @endif
-
-                    · Aucune marge KaMa sur le taux de change.
-
-                    @if(($fxMeta['source'] ?? '') === 'currencyfreaks_usd_cross')
-                        · Taux calculés par croisement USD :
-                        (USD → devise locale) / (USD → EUR).
-                    @endif
+                    Parité fixe du franc CFA : 1 EUR = 655,957 FCFA. Aucune marge KaMa sur la conversion.
+                    Événements webhook à activer : PAYMENT_SUCCEEDED et PAYMENT_FAILED.
                 </p>
-
-                <form method="POST"
-                      action="{{ route('admin.settings.pawapay-rates.update') }}">
-                    @csrf
-                    @method('PUT')
-
-                    <button type="submit"
-                            @disabled(!($fxMeta['configured'] ?? false))>
-                        <i class="bi bi-arrow-repeat"></i>
-                        Rafraîchir les taux
-                    </button>
-                </form>
             </div>
 
         </section>

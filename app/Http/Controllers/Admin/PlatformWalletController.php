@@ -232,6 +232,8 @@ class PlatformWalletController extends Controller
     private function paymentMethodLabel(?string $method): string
     {
         return match (strtolower(trim((string) $method))) {
+            'lomi' => 'lomi.',
+            // Anciennes transactions encaissées avant le passage à lomi.
             'pawapay', 'momo' => 'PawaPay',
             'stripe', 'card' => 'Stripe',
             'manual' => 'Manuel',
@@ -248,14 +250,22 @@ class PlatformWalletController extends Controller
             return '—';
         }
 
+        // Paiements lomi. (leurs sessions commencent aussi par cs_)
+        if (\App\Models\LomiCheckout::query()
+            ->where('transaction_id', $reference)
+            ->orWhere('session_id', $reference)
+            ->exists()) {
+            return 'lomi.';
+        }
+
         // Stripe Checkout / PaymentIntent IDs
         if (str_starts_with($reference, 'cs_') || str_starts_with($reference, 'pi_')) {
             return 'Stripe';
         }
 
-        // PawaPay depositId = UUID
+        // Identifiants UUID : transactions lomi. (ou anciens dépôts PawaPay)
         if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $reference)) {
-            return 'PawaPay';
+            return 'Mobile Money';
         }
 
         return 'Stripe';

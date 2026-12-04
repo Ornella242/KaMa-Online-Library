@@ -27,7 +27,7 @@ class StripeService
     }
 
     /**
-     * Create a Stripe Checkout Session (USD) and return its URL + id.
+     * Create a Stripe Checkout Session (EUR) and return its URL + id.
      *
      * @param  array{name?:string,email?:string,custom?:array<string,string>}  $customer
      * @return array{id:string,url:string}

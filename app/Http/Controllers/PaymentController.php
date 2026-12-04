@@ -7,6 +7,7 @@ use App\Models\Payment;
 use App\Models\PublicationFee;
 use App\Models\User;
 use App\Notifications\NewBookSubmittedNotification;
+use App\Services\LomiService;
 use App\Services\PublicationService;
 use App\Services\StripeService;
 use Illuminate\Http\Request;
@@ -16,14 +17,25 @@ use Throwable;
 
 class PaymentController extends Controller
 {
-    public function payPublication(Book $book, PublicationService $publicationService, StripeService $stripe)
-    {
+    public function payPublication(
+        Request $request,
+        Book $book,
+        PublicationService $publicationService,
+        StripeService $stripe,
+        LomiService $lomi
+    ) {
+        $method = $request->input('method', 'card') === 'lomi' ? 'lomi' : 'stripe';
+
         abort_unless($book->user_id === Auth::id(), 403);
         abort_unless($book->status === 'draft', 409, 'Ce livre a déjà été soumis ou payé.');
-        abort_unless($stripe->isConfigured(), 503, 'Stripe n’est pas encore configuré.');
+        abort_unless(
+            $method === 'lomi' ? $lomi->isConfigured() : $stripe->isConfigured(),
+            503,
+            $method === 'lomi' ? 'lomi. n’est pas encore configuré.' : 'Stripe n’est pas encore configuré.'
+        );
         abort_unless($publicationService->shouldRequirePayment(), 403, 'Les frais de dépôt ne sont pas requis actuellement.');
 
-        $payment = DB::transaction(function () use ($book) {
+        $payment = DB::transaction(function () use ($book, $method) {
             $lockedBook = Book::query()
                 ->lockForUpdate()
                 ->findOrFail($book->id);
@@ -51,7 +63,7 @@ class PaymentController extends Controller
                     'reference' => 'KAMA-'.str()->uuid(),
                     'amount' => $fee->amount,
                     'currency' => 'EUR',
-                    'payment_method' => 'stripe',
+                    'payment_method' => $method,
                     'transaction_id' => null,
                 ]
             );
@@ -60,7 +72,7 @@ class PaymentController extends Controller
                 $payment->update([
                     'amount' => $fee->amount,
                     'currency' => 'EUR',
-                    'payment_method' => 'stripe',
+                    'payment_method' => $method,
                 ]);
             }
 
@@ -70,6 +82,49 @@ class PaymentController extends Controller
         $successUrl = Auth::user()?->isAdmin()
             ? route('admin.books.index')
             : route('writer.books');
+        $cancelUrl = Auth::user()?->isAdmin()
+            ? route('admin.books.deposit', $book)
+            : route('writer.books.deposit', $book);
+
+        if ($method === 'lomi') {
+            try {
+                $session = $lomi->startCheckout(
+                    'publication',
+                    $payment->id,
+                    (float) $payment->amount,
+                    [
+                        'payment_id' => (string) $payment->id,
+                        'payment_reference' => $payment->reference,
+                        'book_id' => (string) $book->id,
+                    ],
+                    [
+                        'name' => trim(Auth::user()->firstname.' '.Auth::user()->lastname),
+                        'email' => Auth::user()->email,
+                    ],
+                    'Frais de publication — '.$book->title,
+                    $successUrl,
+                    $cancelUrl
+                );
+            } catch (Throwable $exception) {
+                report($exception);
+
+                return response()->json([
+                    'message' => $exception->getMessage(),
+                ], 502);
+            }
+
+            return response()->json([
+                'checkout_url' => $session['url'],
+                'checkout_id' => $session['checkout']->session_id,
+                'payment' => [
+                    'reference' => $payment->reference,
+                    'amount' => $session['quote']['amount'],
+                    'currency' => $session['quote']['currency'],
+                    'amount_eur' => (float) $payment->amount,
+                    'label' => $session['quote']['label'],
+                ],
+            ]);
+        }
 
         try {
             $checkout = $stripe->createCheckout(
@@ -85,9 +140,7 @@ class PaymentController extends Controller
                     ],
                 ],
                 $successUrl.'?paid=1',
-                Auth::user()?->isAdmin()
-                    ? route('admin.books.deposit', $book)
-                    : route('writer.books.deposit', $book),
+                $cancelUrl,
                 'Frais de publication — '.$book->title
             );
         } catch (Throwable $exception) {
@@ -132,7 +185,7 @@ class PaymentController extends Controller
             ->with('success', 'Votre livre a été soumis pour vérification.');
     }
 
-    public function verifyPublication(Request $request, Book $book)
+    public function verifyPublication(Request $request, Book $book, LomiService $lomi)
     {
         abort_unless($book->user_id === Auth::id(), 403);
 
@@ -142,6 +195,11 @@ class PaymentController extends Controller
             ->where('type', 'publication')
             ->latest()
             ->firstOrFail();
+
+        if ($payment->status === 'pending' && $payment->payment_method === 'lomi') {
+            $lomi->confirmLatestFor('publication', $payment->id);
+            $payment->refresh();
+        }
 
         if ($payment->status === 'success') {
             return response()->json([

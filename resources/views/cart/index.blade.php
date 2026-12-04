@@ -75,7 +75,7 @@
                             <i class="bi bi-shield-lock me-1"></i> Commander
                         </a>
 
-                        <p class="hint">Aucun compte requis. Renseignez vos infos puis payez en EUR via Stripe.</p>
+                        <p class="hint">Aucun compte requis. Renseignez vos infos puis payez par carte ou Mobile Money.</p>
                     </aside>
                 </div>
             </div>

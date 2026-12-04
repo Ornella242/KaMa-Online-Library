@@ -967,6 +967,7 @@ class BooksController extends Controller
         );
 
         $stripe = app(\App\Services\StripeService::class);
+        $lomi = app(\App\Services\LomiService::class);
 
         return view(
             'admin.books.deposit',
@@ -975,6 +976,9 @@ class BooksController extends Controller
                 'fee' => $fee,
                 'stripeConfigured' => $stripe->isConfigured(),
                 'stripeTestMode' => $stripe->isTestMode(),
+                'lomiConfigured' => $lomi->isConfigured(),
+                'lomiSandbox' => $lomi->isSandbox(),
+                'lomiQuote' => $lomi->quoteForDisplay((float) $fee->amount),
             ]
         );
     }

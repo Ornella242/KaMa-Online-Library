@@ -422,10 +422,6 @@ Route::prefix('admin')
             ->middleware('admin.permission:settings.commerce.edit')
             ->name('settings.withdrawal.update');
 
-        // Mobile Money
-        Route::put('/settings/pawapay-rates', [AdminSettingsController::class, 'refreshPawaPayRates'])
-            ->middleware('admin.permission:settings.mobile_money.refresh_rates')
-            ->name('settings.pawapay-rates.update');
 
 
         /*
@@ -842,8 +838,12 @@ Route::prefix('admin')
     Route::post('/webhooks/stripe', \App\Http\Controllers\StripeWebhookController::class)
         ->name('webhooks.stripe');
 
-    Route::post('/webhooks/pawapay', \App\Http\Controllers\PawaPayWebhookController::class)
-        ->name('webhooks.pawapay');
+    Route::post('/webhooks/lomi', \App\Http\Controllers\LomiWebhookController::class)
+        ->middleware('throttle:120,1')
+        ->name('webhooks.lomi');
+
+    Route::get('/paiement/lomi/retour/{lomiCheckout}', \App\Http\Controllers\LomiReturnController::class)
+        ->name('lomi.return');
         // routes communes
         Route::middleware('auth')->group(function(){
         Route::delete('/notifications/clear',
