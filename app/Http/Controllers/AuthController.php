@@ -99,6 +99,20 @@ class AuthController extends Controller
 
         $user = User::where('email', $credentials['email'])->firstOrFail();
 
+        /*
+        |--------------------------------------------------------------------------
+        | Vérification OTP par e-mail — DÉSACTIVÉE TEMPORAIREMENT
+        |--------------------------------------------------------------------------
+        | Les e-mails OTP arrivent avec beaucoup de retard chez certains
+        | fournisseurs (Yahoo : de 30 min à 1 jour). En attendant une autre
+        | solution, l'utilisateur est connecté directement après la vérification
+        | de son e-mail et de son mot de passe.
+        |
+        | Pour réactiver l'OTP : décommenter le bloc ci-dessous et supprimer la
+        | partie « Connexion directe » qui suit. Les routes, la page de saisie
+        | du code (auth.verify-2fa) et les méthodes verifyTwoFactor /
+        | resendTwoFactor / cancelTwoFactor sont conservées.
+        |
         // Génération du code OTP à 6 chiffres et envoi par email
         $code = $user->generateTwoFactorCode();
 
@@ -117,6 +131,17 @@ class AuthController extends Controller
 
         return redirect()->route('auth.2fa.index')
             ->with('success', 'Un code de confirmation à 6 chiffres a été envoyé à votre adresse e-mail.');
+        */
+
+        // Connexion directe (sans OTP)
+        $request->session()->forget('auth.2fa');
+
+        Auth::login($user, $remember);
+        $request->session()->regenerate();
+
+        app(PurchaseClaimService::class)->claimFor($user);
+
+        return $this->redirectAfterAuth($user);
     }
 
     /**
