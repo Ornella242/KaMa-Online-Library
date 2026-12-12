@@ -481,7 +481,9 @@ Steps START -->
 																name="price"
                                                                 value="{{ old('price', $book->price) }}"
 																class="form-control book-input"
-																placeholder="25">
+																placeholder="25"
+																min="0"
+																step="0.01">
 														</div>
 
 														<div></div>
